@@ -665,15 +665,20 @@ def _limits(used=1.0, cap=5.0, ends="2026-11-30T00:00:00.000Z"):
                      "limits": {"maxMonthlyUsageUsd": cap}, "current": {"monthlyUsageUsd": used}}}
 
 
+@pytest.fixture(autouse=True)
+def _no_machine_apify_settings(monkeypatch):
+    """The machine's own Apify settings (the home run sets some) must not reach the tests;
+    a test that wants one sets it itself."""
+    for name in ("FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_SEARCH", "FFS_APIFY_RESERVE_USD",
+                 "FFS_APIFY_DAILY_SEARCHES"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def _apify(monkeypatch, *answers, token="tok", limits=None):
     """A scraper whose actor runs answer `answers` in turn; its usage checks get `limits`.
     Keeps each actor run's request in `scraper.sent`."""
     from flight_fare_scraper.scrapers.apify_google import ApifyGoogleScraper
     monkeypatch.setenv("FFS_APIFY_TOKEN", token)
-    # The machine's own Apify settings (the home run sets some) must not reach the tests.
-    for name in ("FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_SEARCH", "FFS_APIFY_RESERVE_USD",
-                 "FFS_APIFY_DAILY_SEARCHES"):
-        monkeypatch.delenv(name, raising=False)
     scraper = ApifyGoogleScraper().__enter__()
     scraper.sent, replies = [], list(answers)
     scraper.usage_checks = 0
