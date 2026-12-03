@@ -670,6 +670,10 @@ def _apify(monkeypatch, *answers, token="tok", limits=None):
     Keeps each actor run's request in `scraper.sent`."""
     from flight_fare_scraper.scrapers.apify_google import ApifyGoogleScraper
     monkeypatch.setenv("FFS_APIFY_TOKEN", token)
+    # The machine's own Apify settings (the home run sets some) must not reach the tests.
+    for name in ("FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_SEARCH", "FFS_APIFY_RESERVE_USD",
+                 "FFS_APIFY_DAILY_SEARCHES"):
+        monkeypatch.delenv(name, raising=False)
     scraper = ApifyGoogleScraper().__enter__()
     scraper.sent, replies = [], list(answers)
     scraper.usage_checks = 0

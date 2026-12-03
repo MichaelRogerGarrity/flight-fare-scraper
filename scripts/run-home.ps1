@@ -56,6 +56,16 @@ foreach ($name in "FFS_APIFY_TOKEN", "FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_
 }
 
 $started = Get-Date
+
+# Keep Windows from sleeping for idleness while this script runs (it lasts until both runs
+# end): the task wakes the machine for the 9:00 start, and idle sleep would otherwise put it
+# back to sleep mid-run. Sleep chosen by hand, or a closed lid, still applies. Windows drops
+# the request when this process ends.
+Add-Type -Namespace Ffs -Name Power -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint SetThreadExecutionState(uint esFlags);
+'@
+[void][Ffs.Power]::SetThreadExecutionState([uint32]"0x80000001")  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 if ($started.TimeOfDay -lt [timespan]::Parse($NotBefore)) { exit 0 }
 $giveUp = $started.Date + [timespan]::Parse($GiveUpAt)
 $utc = { param($t) $t.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss") + "+00:00" }

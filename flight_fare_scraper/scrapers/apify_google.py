@@ -47,7 +47,8 @@ ACTOR = "lergassy~google-flights-api"
 RUNS_URL = f"https://api.apify.com/v2/acts/{ACTOR}/runs"
 RUN_URL = "https://api.apify.com/v2/actor-runs/{}"
 ITEMS_URL = "https://api.apify.com/v2/datasets/{}/items"
-RUN_SECONDS = 300  # give up on a run that hasn't finished in this long
+RUN_SECONDS = 600  # give up on a run that hasn't finished in this long: on 2026-12-01 Apify
+# took over 5 minutes for several runs that then succeeded, unread
 CHECK_RETRIES = 3  # a dropped status check or results fetch is retried; it costs nothing
 LIMITS_URL = "https://api.apify.com/v2/users/me/limits"  # this cycle's usage and cap, and when it resets
 OUTBOUNDS_ENV = "FFS_APIFY_OUTBOUNDS"
