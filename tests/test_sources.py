@@ -669,13 +669,19 @@ def _limits(used=1.0, cap=5.0, ends="2026-11-30T00:00:00.000Z"):
 def _no_machine_apify_settings(monkeypatch):
     """The machine's own Apify settings (the home run sets some) must not reach the tests;
     a test that wants one sets it itself."""
-    for name in ("FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_SEARCH", "FFS_APIFY_RESERVE_USD",
-                 "FFS_APIFY_DAILY_SEARCHES"):
+    for name in ("FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_RUN", "FFS_APIFY_RESERVE_USD",
+                 "FFS_APIFY_DAILY_RUNS"):
         monkeypatch.delenv(name, raising=False)
 
 
-def _apify(monkeypatch, *answers, token="tok", limits=None):
-    """A scraper whose actor runs answer `answers` in turn; its usage checks get `limits`.
+def _past_runs(*costs, status="SUCCEEDED"):
+    """Apify's list of this actor's recent runs, each with what it was charged."""
+    return {"data": {"items": [{"id": f"p{i}", "status": status, "usageTotalUsd": cost} for i, cost in enumerate(costs)]}}
+
+
+def _apify(monkeypatch, *answers, token="tok", limits=None, past_runs=None):
+    """A scraper whose actor runs answer `answers` in turn; its usage checks get `limits`,
+    and its look at past runs gets `past_runs` (by default too few to measure a cost).
     Keeps each actor run's request in `scraper.sent`."""
     from flight_fare_scraper.scrapers.apify_google import ApifyGoogleScraper
     monkeypatch.setenv("FFS_APIFY_TOKEN", token)
@@ -687,6 +693,8 @@ def _apify(monkeypatch, *answers, token="tok", limits=None):
         if url.endswith("/users/me/limits"):
             scraper.usage_checks += 1
             return limits if limits is not None else _limits()
+        if method == "GET" and url.endswith("/runs"):  # the actor's past runs
+            return past_runs if past_runs is not None else _past_runs()
         if method == "POST":  # starting a run
             scraper.sent.append({"method": method, "url": url, "params": params, "body": body, "headers": headers})
             return {"data": {"id": f"run{len(scraper.sent)}", "status": "SUCCEEDED", "defaultDatasetId": "ds"}}
@@ -753,29 +761,63 @@ def test_apify_summary_fields_fill_in_when_a_row_has_no_legs(monkeypatch):
 def test_apify_spreads_the_months_credit_over_the_days_left():
     from flight_fare_scraper.scrapers.apify_google import daily_allowance
     now = datetime(2026, 11, 20, 12, 0)
-    # $5 cap, $1 used, $0.25 reserve: $3.75 over 10 days left at $0.002 a search.
+    # $5 cap, $1 used, $0.25 reserve: $3.75 over 10 days left at $0.002 a run.
     assert daily_allowance(_limits(), now, 0.002, 0.25) == 187
     assert daily_allowance(_limits(used=4.9), now, 0.002, 0.25) == 0
     assert daily_allowance(_limits(ends="2026-11-20T18:00:00Z"), now, 0.002, 0.25) == 1875  # last day: all of it
     assert daily_allowance({"data": {}}, now, 0.002, 0.25) is None
 
 
+def test_apify_measures_what_a_run_costs_from_its_past_runs():
+    from flight_fare_scraper.scrapers.apify_google import measured_run_cost
+    # The actor's price went up fivefold on 2026-11-25; a set figure would have overspent.
+    assert measured_run_cost(_past_runs(*[0.003] * 15, *[0.0] * 15)) == pytest.approx(0.0015)
+    assert measured_run_cost(_past_runs(*[0.003] * 19)) is None  # too few to go on
+    running = {"data": {"items": _past_runs(*[0.003] * 20)["data"]["items"] + [{"status": "RUNNING", "usageTotalUsd": 0}]}}
+    assert measured_run_cost(running) == pytest.approx(0.003)  # unfinished runs haven't been charged yet
+    assert measured_run_cost({"unexpected": True}) is None
+
+
+def test_apify_budgets_today_at_the_measured_cost(monkeypatch):
+    answer = [_ap_row("08:00", "09:00", 150, returns=[_ap_return("18:00", "19:00", 150)])]
+    # $3.75 spread over the days to 2099 at a measured $1 a run is nothing today,
+    scraper = _apify(monkeypatch, answer, limits=_limits(ends="2099-01-01T00:00:00Z"), past_runs=_past_runs(*[1.0] * 25))
+    with pytest.raises(SourceUnavailableError, match="today's share"):
+        scraper.search(NONSTOP)
+    assert scraper.sent == []
+    # though the set figure alone would have allowed it.
+    scraper = _apify(monkeypatch, answer, limits=_limits(ends="2099-01-01T00:00:00Z"), past_runs=_past_runs(1.0))
+    monkeypatch.setenv("FFS_APIFY_COST_PER_RUN", "0.00001")
+    scraper.search(NONSTOP)
+    assert len(scraper.sent) == 1
+
+
 def test_apify_stops_at_todays_share_and_reads_usage_once(monkeypatch):
-    monkeypatch.setenv("FFS_APIFY_COST_PER_SEARCH", "1.0")  # so $5 - $1 - $0.25 over the days left is 0 or 1
+    monkeypatch.setenv("FFS_APIFY_COST_PER_RUN", "1.0")  # so $5 - $1 - $0.25 over the days left is 0 or 1
     answer = [_ap_row("08:00", "09:00", 150, returns=[_ap_return("18:00", "19:00", 150)])]
     scraper = _apify(monkeypatch, answer, answer, limits=_limits(ends="2099-01-01T00:00:00Z"))
     with pytest.raises(SourceUnavailableError, match="today's share"):
         scraper.search(NONSTOP)
     assert scraper.sent == [] and scraper.usage_checks == 1
-    monkeypatch.setenv("FFS_APIFY_COST_PER_SEARCH", "0.002")
+    monkeypatch.setenv("FFS_APIFY_COST_PER_RUN", "0.002")
     scraper = _apify(monkeypatch, answer, answer)
     scraper.search(NONSTOP)
     scraper.search(NONSTOP)
     assert len(scraper.sent) == 2 and scraper.usage_checks == 1
 
 
+def test_apify_counts_a_nonstop_rerun_against_the_share(monkeypatch):
+    monkeypatch.setenv("FFS_APIFY_DAILY_RUNS", "2")
+    query = build_query("MIA", "MCO", "2026-11-27", "2026-11-29", nonstop="false")
+    connecting = [_ap_row("06:00", "09:00", 120, stops=1, returns=[_ap_return("18:00", "19:00", 120)])]
+    scraper = _apify(monkeypatch, connecting, [])
+    scraper.search(query)  # two runs: the search and its nonstop rerun
+    with pytest.raises(SourceUnavailableError, match="2 runs, 1 searches"):
+        scraper.search(query)
+
+
 def test_apify_unreadable_usage_falls_back_to_a_fixed_cap(monkeypatch):
-    monkeypatch.setenv("FFS_APIFY_DAILY_SEARCHES", "1")
+    monkeypatch.setenv("FFS_APIFY_DAILY_RUNS", "1")
     answer = [_ap_row("08:00", "09:00", 150, returns=[_ap_return("18:00", "19:00", 150)])]
     scraper = _apify(monkeypatch, answer, answer, limits={"unexpected": True})
     scraper.search(NONSTOP)

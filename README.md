@@ -516,13 +516,17 @@ Apify account (the free plan is enough to start), and its API token from Setting
 API & Integrations in `FFS_APIFY_TOKEN`.
 
 The free plan stops at its monthly credit instead of charging, so the source spreads the
-credit over the month: before its first search each run it reads the account's usage
-(`/v2/users/me/limits`) and allows today's share -- the credit left, less
-`FFS_APIFY_RESERVE_USD` ($0.25), over the days left in the cycle -- at
-`FFS_APIFY_COST_PER_SEARCH` ($0.002, a cautious guess until measured; each run logs what
-it actually used). Past that share the rest of the day's searches on it are skipped,
-nearest dates having gone first. If the usage can't be read it allows
-`FFS_APIFY_DAILY_SEARCHES` (150), which, when set, also caps the share.
+credit over the month, in actor runs (a search is one run, or two with a nonstop rerun).
+Before its first search each run it reads the account's usage (`/v2/users/me/limits`)
+and what this account's last 200 runs of the actor were charged, and allows today's
+share -- the credit left, less `FFS_APIFY_RESERVE_USD` ($0.25), over the days left in
+the cycle -- at their average cost. With fewer than 20 past runs it uses
+`FFS_APIFY_COST_PER_RUN` ($0.0025) instead. Measuring matters: the actor's price per row
+went from $0.0002 to $0.001 on 2026-11-25, which made a set figure overspend about
+threefold. Past that share the rest of the day's searches on it are skipped, nearest
+dates having gone first. If the usage can't be read it allows `FFS_APIFY_DAILY_RUNS`
+(150), which, when set, also caps the share. At the 2026-12 price -- about $0.0043 a
+search -- the $5 covers about 37 searches a day, which is one route on the full schedule.
 
 None of the API sources has been run against the live service yet; their parsers follow
 each provider's documented response, in `tests/test_sources.py`.

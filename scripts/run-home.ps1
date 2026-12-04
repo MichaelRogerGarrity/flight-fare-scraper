@@ -47,8 +47,8 @@ if (-not (Test-Path $Spec)) { throw "Route spec not found: $Spec" }
 $env:FFS_HF_BUCKET = $Bucket
 # Settings saved for the user (setx) reach every process started after they were saved,
 # but not one started before -- read them from there if this one is missing them.
-foreach ($name in "FFS_APIFY_TOKEN", "FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_SEARCH",
-                  "FFS_APIFY_RESERVE_USD", "FFS_APIFY_DAILY_SEARCHES") {
+foreach ($name in "FFS_APIFY_TOKEN", "FFS_APIFY_OUTBOUNDS", "FFS_APIFY_COST_PER_RUN",
+                  "FFS_APIFY_RESERVE_USD", "FFS_APIFY_DAILY_RUNS") {
     if (-not [Environment]::GetEnvironmentVariable($name)) {
         $value = [Environment]::GetEnvironmentVariable($name, "User")
         if ($value) { Set-Item "env:$name" $value }
